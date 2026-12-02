@@ -211,8 +211,26 @@ export class InvalidPartySizeError extends AppError {
 }
 
 export class InvalidReservationDataError extends AppError {
-  constructor() {
-    super('Invalid reservation data: reservedAt must be a valid ISO 8601 date-time')
-  }
+    constructor() {
+        super('Invalid reservation data: reservedAt must be a valid ISO 8601 date-time')
+    }
+}
+
+export class InvalidReservationCodeError extends AppError {
+    constructor() {
+        super('Invalid reservation code')
+    }
+}
+
+export class ReservationNotAvailableError extends AppError {
+    constructor() {
+        super('Reservation is not available')
+    }
+}
+
+export class ReservationCodeGenerationError extends AppError {
+    constructor() {
+        super('Could not generate a unique reservation code')
+    }
 }
 

@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: API de mesas — Resttek
-  version: 1.0.1
+  version: 1.1.0
   description: |
     Contrato OpenAPI de la gestión de **mesas** de Resttek (issue #5, «Gestión de mesas»).
 
@@ -15,7 +15,9 @@ info:
     modifica, y el cliente elige una mesa libre según el número de comensales antes de acceder
     a la carta y pedir. El modelo `Table` incluye dos campos de reserva opcionales (D6):
     `reservedAt` (fecha/hora prevista de la reserva) y `reservedFor` (nombre o teléfono de quien
-    reserva), que solo tienen valor cuando `status = 'reservada'`.
+    reserva), que solo tienen valor cuando `status = 'reservada'`. Desde la issue #17 el modelo
+    incluye además `reservationCode`, un código de 4 caracteres generado al reservar que el
+    cliente puede canjear para ocupar automáticamente su mesa.
 
     ## Autenticación
 
@@ -44,10 +46,13 @@ info:
 
     Errores de dominio implementados para las mesas: `TableNotFoundError` (404),
     `InvalidTableNumberError`, `InvalidTableCapacityError`, `InvalidTableStatusError`,
-    `DuplicatedTableNumberError`, `TableNotAvailableError` y `TableCapacityExceededError`
-    (todos 400). Además, para un `partySize` ausente o inválido se devuelve `InvalidPartySizeError`
-    (400), para una fecha de reserva inválida `InvalidReservationDataError` (400) y para un
-    `minCapacity` inválido se reutiliza `InvalidTableCapacityError` (400).
+    `DuplicatedTableNumberError`, `TableNotAvailableError`, `InvalidReservationCodeError` y
+    `ReservationNotAvailableError` (400), `TableCapacityExceededError` (422) y
+    `ReservationCodeGenerationError` (400). Además, para un `partySize` ausente o inválido se
+    devuelve `InvalidPartySizeError` (400), para una fecha de reserva inválida
+    `InvalidReservationDataError` (400) y para un `minCapacity` inválido se reutiliza
+    `InvalidTableCapacityError` (400). El canje de códigos tiene un límite de intentos por
+    usuario/restaurante: al superarlo responde `429 TooManyRequests`.
 
     ## Consideraciones generales (comportamiento real del código)
 
@@ -63,6 +68,18 @@ info:
       (`YYYY-MM-DDTHH:mm:ss.sssZ` u offset), la API responde 400 `InvalidReservationDataError`;
       la validación se aplica en `PATCH .../status` y al crear o editar una mesa directamente
       como `reservada`.
+    - **Código de reserva** (issue #17): al entrar en `reservada` la API genera un
+      `reservationCode` de 4 caracteres con el alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`
+      (sin `O`, `0`, `I` ni `1`). Es único entre las reservas activas del restaurante y se
+      devuelve en las respuestas autenticadas. Se conserva al editar fecha o nombre sin salir
+      de `reservada`, y se limpia al liberar, ocupar manualmente o canjear la reserva. Los
+      endpoints públicos de mesas **nunca** incluyen este campo.
+    - **Canje de reserva** (issue #17): un usuario autenticado envía el código (sin distinguir
+      mayúsculas/minúsculas) y el número de comensales a `POST /restaurants/{restaurantId}/tables/redeem`.
+      La API valida restaurante, estado `reservada`, código y aforo; después pasa la mesa a
+      `ocupada` y limpia `reservationCode`, `reservedAt` y `reservedFor` de forma atómica. Un
+      código ya canjeado deja de existir y responde con el mismo error genérico que un código
+      inválido. El canje requiere autenticación (cualquier rol), igual que `occupy`.
     - **Liberación manual**: no hay liberación automática; los empleados (o el admin) marcan la
       mesa como `libre` con `PATCH .../status` cuando el cliente se marcha. La creación,
       preparación o entrega de pedidos no cambia el estado de ninguna mesa.
@@ -129,7 +146,8 @@ paths:
         por `number` ascendente. Endpoint público (sin autenticación): lo usa la pantalla de
         elección de mesa del cliente antes de acceder a la carta. Los datos de reserva
         (`reservedAt` / `reservedFor`) siempre llegan como `null`, porque solo se informan en
-        el estado `reservada`, que este endpoint excluye.
+        el estado `reservada`, que este endpoint excluye. Por seguridad, este endpoint tampoco
+        incluye el campo `reservationCode`.
       security: []
       parameters:
         - $ref: '#/components/parameters/RestaurantId'
@@ -239,6 +257,7 @@ paths:
                       status: reservada
                       reservedAt: '2026-11-24T20:30:00.000Z'
                       reservedFor: 'Ana Ruiz · 600123456'
+                      reservationCode: ABCD
                       createdAt: '2026-11-20T10:00:00.000Z'
                       updatedAt: '2026-11-24T18:45:00.000Z'
         '400':
@@ -326,6 +345,7 @@ paths:
                     status: reservada
                     reservedAt: '2026-11-24T20:30:00.000Z'
                     reservedFor: 'Ana Ruiz · 600123456'
+                    reservationCode: ABCD
                     createdAt: '2026-11-24T12:00:00.000Z'
                     updatedAt: '2026-11-24T12:00:00.000Z'
         '400':
@@ -590,8 +610,7 @@ paths:
                     updatedAt: '2026-11-24T13:15:00.000Z'
         '400':
           description: |
-            La mesa no está libre, el grupo supera el aforo de la mesa o `partySize` es
-            inválido.
+            La mesa no está libre o `partySize` es inválido.
           content:
             application/json:
               schema:
@@ -602,11 +621,6 @@ paths:
                   value:
                     error: TableNotAvailableError
                     message: Table is not available
-                aforoExcedido:
-                  summary: El grupo supera la capacidad de la mesa
-                  value:
-                    error: TableCapacityExceededError
-                    message: Party size exceeds table capacity
                 comensalesInvalidos:
                   summary: partySize ausente o menor que 1
                   value:
@@ -616,6 +630,133 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: El grupo supera el aforo de la mesa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                aforoExcedido:
+                  summary: El grupo supera la capacidad de la mesa
+                  value:
+                    error: TableCapacityExceededError
+                    message: Party size exceeds table capacity
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /restaurants/{restaurantId}/tables/redeem:
+    post:
+      operationId: redeemReservation
+      tags:
+        - Mesas (cliente)
+      summary: Canjear un código de reserva
+      description: |
+        Canjea el código de reserva de una mesa y la ocupa. Requiere autenticación (cualquier
+        rol; su consumidor natural es el cliente). Compara el código sin distinguir
+        mayúsculas/minúsculas y valida que la mesa pertenezca al restaurante, siga en estado
+        `reservada` y tenga aforo suficiente. Si todo es correcto, pasa la mesa a `ocupada`,
+        limpia `reservationCode`, `reservedAt` y `reservedFor` y devuelve la mesa. La
+        actualización es atómica: un mismo código no puede canjearse dos veces. Los errores de
+        código inválido, mesa no disponible o doble canje son genéricos (no revelan si el
+        código existía). Hay un límite de intentos por usuario y restaurante (10 por minuto).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RestaurantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedeemReservationInput'
+            examples:
+              canjearReserva:
+                summary: Canjear el código ABCD para 2 comensales
+                value:
+                  code: abcd
+                  partySize: 2
+      responses:
+        '200':
+          description: Reserva canjeada; la mesa queda ocupada y sin datos de reserva.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Table'
+              examples:
+                mesaCanjeada:
+                  summary: Mesa 7 tras canjear la reserva
+                  value:
+                    id: c9a1e2b3-1111-4a5b-8c6d-9e0f1a2b3c4d
+                    restaurantId: rest-1
+                    number: 7
+                    description: Mesa pequeña del interior
+                    capacity: 2
+                    status: ocupada
+                    reservedAt: null
+                    reservedFor: null
+                    reservationCode: null
+                    createdAt: '2026-11-20T10:00:00.000Z'
+                    updatedAt: '2026-11-24T20:31:00.000Z'
+        '400':
+          description: |
+            Código inválido, mesa no reservada, restaurante distinto o `partySize` inválido.
+            El mensaje es genérico para no permitir enumerar códigos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                codigoInvalido:
+                  summary: Código inexistente o ya canjeado
+                  value:
+                    error: InvalidReservationCodeError
+                    message: Invalid reservation code
+                mesaNoReservada:
+                  summary: La mesa ya no está en estado reservada
+                  value:
+                    error: ReservationNotAvailableError
+                    message: Reservation is not available
+                comensalesInvalidos:
+                  summary: partySize ausente o menor que 1
+                  value:
+                    error: InvalidPartySizeError
+                    message: 'Party size must be an integer greater than or equal to 1'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: El número de comensales supera el aforo de la mesa reservada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                aforoExcedido:
+                  summary: El grupo supera la capacidad de la mesa
+                  value:
+                    error: TableCapacityExceededError
+                    message: Party size exceeds table capacity
+        '429':
+          description: Demasiados intentos de canje en la ventana de tiempo permitida.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                  - message
+                properties:
+                  error:
+                    type: string
+                    const: TooManyRequests
+                  message:
+                    type: string
+              examples:
+                demasiadosIntentos:
+                  summary: Límite de intentos superado
+                  value:
+                    error: TooManyRequests
+                    message: Too many reservation code attempts. Try again later.
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -629,9 +770,10 @@ paths:
         Cambia el estado de la mesa. Requiere autenticación; roles permitidos: `admin`,
         `manager` y `camarero` (**sin `cocinero`**, D2). Si el nuevo estado es `reservada` se
         pueden enviar `reservedAt` y `reservedFor`; con cualquier otro estado ambos se limpian
-        (quedan `null`) aunque se envíen valores. No hay reglas de transición: se permite
-        cualquier cambio entre estados válidos (p. ej. liberar una mesa `ocupada` o `reservada`
-        de forma manual).
+        (quedan `null`) aunque se envíen valores. Al entrar en `reservada` la API genera un
+        `reservationCode` que se conserva al editar la reserva y se limpia al salir de ese
+        estado. No hay reglas de transición: se permite cualquier cambio entre estados válidos
+        (p. ej. liberar una mesa `ocupada` o `reservada` de forma manual).
       security:
         - bearerAuth: []
       parameters:
@@ -673,6 +815,7 @@ paths:
                     status: reservada
                     reservedAt: '2026-11-24T20:30:00.000Z'
                     reservedFor: 'Ana Ruiz · 600123456'
+                    reservationCode: ABCD
                     createdAt: '2026-11-20T10:00:00.000Z'
                     updatedAt: '2026-11-24T18:45:00.000Z'
                 mesaLiberada:
@@ -686,6 +829,7 @@ paths:
                     status: libre
                     reservedAt: null
                     reservedFor: null
+                    reservationCode: null
                     createdAt: '2026-11-20T10:00:00.000Z'
                     updatedAt: '2026-11-24T22:10:00.000Z'
         '400':
@@ -901,6 +1045,15 @@ components:
             Nombre o teléfono de quien reserva (texto libre, p. ej. «Ana Ruiz · 600123456»).
             Solo tiene valor cuando `status = 'reservada'`; en el resto de estados es `null` (D6).
           example: 'Ana Ruiz · 600123456'
+        reservationCode:
+          type:
+            - string
+            - 'null'
+          description: |
+            Código de 4 caracteres para canjear la reserva. Solo tiene valor cuando
+            `status = 'reservada'`; en el resto de estados es `null`. Presente en las
+            respuestas autenticadas (personal y cliente) pero omitido en el listado público.
+          example: ABCD
         createdAt:
           type: string
           format: date-time
@@ -1044,6 +1197,29 @@ components:
             Número de comensales del grupo. Obligatorio; entero mayor o igual que 1 y no
             superior a la `capacity` de la mesa.
           example: 4
+
+    RedeemReservationInput:
+      type: object
+      description: Datos para canjear un código de reserva y ocupar la mesa.
+      required:
+        - code
+        - partySize
+      properties:
+        code:
+          type: string
+          minLength: 4
+          maxLength: 4
+          description: |
+            Código de 4 caracteres entregado al reservar. Se compara sin distinguir
+            mayúsculas/minúsculas.
+          example: ABCD
+        partySize:
+          type: integer
+          minimum: 1
+          description: |
+            Número de comensales del grupo. Obligatorio; debe ser un entero mayor o igual que 1
+            y no superar la `capacity` de la mesa reservada.
+          example: 2
 
     ErrorResponse:
       type: object

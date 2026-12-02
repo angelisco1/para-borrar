@@ -7,6 +7,7 @@ export interface Table {
   status: 'libre' | 'ocupada' | 'reservada'
   reservedAt: string | null
   reservedFor: string | null
+  reservationCode?: string | null
   createdAt: string
   updatedAt: string
 }

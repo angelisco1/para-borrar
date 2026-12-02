@@ -173,6 +173,7 @@ export class Database {
                 status TEXT NOT NULL DEFAULT 'libre',
                 reserved_at TEXT,
                 reserved_for TEXT,
+                reservation_code TEXT,
                 restaurant_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
@@ -183,6 +184,18 @@ export class Database {
 
         for (const q of queries) {
             if (q.trim()) await this.run(q)
+        }
+
+        await this.ensureColumn('tables', 'reservation_code', 'TEXT')
+        await this.run(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_tables_restaurant_reservation_code ON tables(restaurant_id, reservation_code) WHERE reservation_code IS NOT NULL'
+        )
+    }
+
+    private async ensureColumn(table: string, column: string, definition: string): Promise<void> {
+        const columns = await this.all<{ name: string }>(`PRAGMA table_info(${table})`)
+        if (!columns.some(c => c.name === column)) {
+            await this.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
         }
     }
 }

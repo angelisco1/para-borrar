@@ -18,6 +18,27 @@ export class MockTableRepository implements TableRepository {
         return Array.from(this.tables.values()).find(t => t.restaurantId === restaurantId && t.number === number) || null
     }
 
+    async findByReservationCode(restaurantId: string, code: string): Promise<Table | null> {
+        return Array.from(this.tables.values()).find(t => t.restaurantId === restaurantId && t.reservationCode === code) || null
+    }
+
+    async redeemReservation(id: string, code: string, updatedAt: string): Promise<Table | null> {
+        const table = this.tables.get(id)
+        if (!table || table.status !== 'reservada' || table.reservationCode !== code) {
+            return null
+        }
+        const redeemed: Table = {
+            ...table,
+            status: 'ocupada',
+            reservedAt: null,
+            reservedFor: null,
+            reservationCode: null,
+            updatedAt
+        }
+        this.tables.set(id, redeemed)
+        return redeemed
+    }
+
     async save(table: Table): Promise<void> {
         this.tables.set(table.id, table)
     }

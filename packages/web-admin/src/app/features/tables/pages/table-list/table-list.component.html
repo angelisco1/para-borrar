@@ -40,6 +40,9 @@
                   @if (t.status === 'reservada' && t.reservedFor) {
                     <span class="reserved-for">{{ t.reservedFor }}</span>
                   }
+                  @if (t.status === 'reservada' && t.reservationCode) {
+                    <span class="reservation-code">Código: <strong>{{ t.reservationCode }}</strong></span>
+                  }
                 </div>
               </td>
               <td>

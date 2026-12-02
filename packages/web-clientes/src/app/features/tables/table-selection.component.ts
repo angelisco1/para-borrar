@@ -44,6 +44,38 @@ import { Table } from '../../core/models/table.model'
         <div class="alert-error">{{ partySizeError() }}</div>
       }
 
+      <div class="reservation-form card">
+        <div class="reservation-copy">
+          <h2>¿Ya tienes una reserva?</h2>
+          <p>Introduce el código de 4 caracteres que te dio el restaurante. Usaremos el número de comensales indicado arriba.</p>
+        </div>
+        <div class="reservation-controls">
+          <div class="form-group">
+            <label for="reservation-code">Código de reserva</label>
+            <input
+              id="reservation-code"
+              class="form-control reservation-code-input"
+              type="text"
+              maxlength="4"
+              autocomplete="off"
+              placeholder="ABCD"
+              [value]="reservationCode()"
+              (input)="onReservationCodeInput($event)"
+            />
+          </div>
+          <button type="button" class="btn btn-primary" (click)="canjearReserva()" [disabled]="redeeming()">
+            @if (redeeming()) {
+              Canjeando...
+            } @else {
+              Canjear reserva
+            }
+          </button>
+        </div>
+        @if (redeemError()) {
+          <div class="alert-error">{{ redeemError() }}</div>
+        }
+      </div>
+
       @if (loading()) {
         <div class="spinner"></div>
       } @else if (loadError()) {
@@ -122,6 +154,38 @@ import { Table } from '../../core/models/table.model'
     .party-form .form-group {
       width: 160px;
     }
+    .reservation-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .reservation-copy h2 {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .reservation-copy p {
+      color: var(--text-secondary);
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    .reservation-controls {
+      display: flex;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .reservation-controls .form-group {
+      width: 160px;
+    }
+    .reservation-code-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+    }
     .stale-hint {
       color: var(--yellow);
       font-size: 13px;
@@ -180,6 +244,9 @@ export class TableSelectionComponent implements OnInit {
   readonly occupyError = signal<string | null>(null)
   readonly occupying = signal(false)
   readonly selectedTableId = signal<string | null>(null)
+  readonly reservationCode = signal('')
+  readonly redeeming = signal(false)
+  readonly redeemError = signal<string | null>(null)
 
   readonly needsNewSearch = computed(() => {
     const searched = this.searchedSize()
@@ -200,6 +267,12 @@ export class TableSelectionComponent implements OnInit {
     if (this.needsNewSearch()) {
       this.selectedTableId.set(null)
     }
+  }
+
+  onReservationCodeInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value.toUpperCase().replace(/[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g, '').slice(0, 4)
+    this.reservationCode.set(value)
+    this.redeemError.set(null)
   }
 
   buscarMesas(): void {
@@ -236,6 +309,42 @@ export class TableSelectionComponent implements OnInit {
         this.occupyError.set(
           'La mesa que has elegido ya no está disponible o no tiene aforo suficiente. Hemos actualizado el listado: elige otra mesa.'
         )
+        this.loadTables(size)
+      }
+    })
+  }
+
+  canjearReserva(): void {
+    const size = Number(this.partySize())
+    if (!Number.isInteger(size) || size < 1) {
+      this.partySizeError.set('Introduce un número de comensales válido (entero, mínimo 1)')
+      return
+    }
+    const code = this.reservationCode().trim().toUpperCase()
+    if (code.length !== 4) {
+      this.redeemError.set('Introduce un código de reserva válido de 4 caracteres.')
+      return
+    }
+
+    this.partySizeError.set(null)
+    this.redeemError.set(null)
+    this.occupyError.set(null)
+    this.redeeming.set(true)
+
+    this.tableService.redeemReservation(this.restaurantId, code, size).subscribe({
+      next: (table) => {
+        this.diningSession.select(table, size)
+        this.router.navigate(['/restaurants', this.restaurantId, 'menu'])
+      },
+      error: (err) => {
+        this.redeeming.set(false)
+        if (err?.status === 422) {
+          this.redeemError.set('La mesa reservada no tiene aforo suficiente para ese número de comensales.')
+        } else if (err?.status === 429) {
+          this.redeemError.set('Demasiados intentos. Espera un momento y vuelve a probar.')
+        } else {
+          this.redeemError.set('El código no es válido o la reserva ya no está disponible.')
+        }
         this.loadTables(size)
       }
     })

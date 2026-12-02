@@ -9,6 +9,7 @@ export interface Table {
   status: TableStatus;
   reservedAt: string | null;
   reservedFor: string | null;
+  reservationCode: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { TableService } from './table.service.js'
 import { MockTableRepository } from '@repositories/mocks/MockTableRepository.js'
 import {
@@ -10,7 +10,8 @@ import {
     TableNotAvailableError,
     TableCapacityExceededError,
     InvalidPartySizeError,
-    InvalidReservationDataError
+    InvalidReservationDataError,
+    InvalidReservationCodeError
 } from '@errors/DomainErrors.js'
 
 describe('TableService', () => {
@@ -344,4 +345,158 @@ describe('TableService', () => {
             expect(result.reservedFor).toBeNull()
         })
     })
+    describe('reservation codes', () => {
+        const reservedDTO = {
+            ...validDTO,
+            status: 'reservada',
+            reservedAt: '2026-11-24T20:30:00.000Z',
+            reservedFor: 'Ana Ruiz · 600123456'
+        }
+
+        it('should generate a 4-character code from the allowed alphabet when reserving', async () => {
+            const result = await service.create(reservedDTO)
+
+            expect(result.reservationCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+        })
+
+        it('should generate a code when changing status to reservada and when updating to reservada', async () => {
+            const created = await service.create(validDTO)
+
+            const byStatus = await service.changeStatus(created.id, {
+                status: 'reservada',
+                reservedAt: '2026-11-24T20:30:00.000Z'
+            })
+            expect(byStatus.reservationCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+
+            const second = await service.create({ ...validDTO, number: 6 })
+            const byUpdate = await service.update(second.id, {
+                number: 6,
+                description: null,
+                capacity: 4,
+                status: 'reservada',
+                reservedAt: '2026-11-24T20:30:00.000Z'
+            })
+            expect(byUpdate.reservationCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+        })
+
+        it('should retry when the generated code already exists in the restaurant', async () => {
+            const existingReservation = await service.create({ ...reservedDTO, number: 1 })
+            const spy = vi.spyOn(repo, 'findByReservationCode')
+                .mockResolvedValueOnce(existingReservation)
+                .mockResolvedValueOnce(null)
+
+            const result = await service.create({ ...reservedDTO, number: 2 })
+
+            expect(spy).toHaveBeenCalledTimes(2)
+            expect(result.reservationCode).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+        })
+
+        it('should not repeat codes among active reservations of the same restaurant', async () => {
+            const codes: string[] = []
+            for (let number = 1; number <= 20; number++) {
+                const table = await service.create({ ...reservedDTO, number })
+                codes.push(table.reservationCode!)
+            }
+
+            expect(new Set(codes).size).toBe(codes.length)
+        })
+
+        it('should keep the code when updating reservation data without leaving reservada', async () => {
+            const created = await service.create(reservedDTO)
+
+            const result = await service.update(created.id, {
+                number: 5,
+                description: null,
+                capacity: 4,
+                status: 'reservada',
+                reservedAt: '2026-11-25T21:00:00.000Z',
+                reservedFor: 'Ana Ruiz'
+            })
+
+            expect(result.reservationCode).toBe(created.reservationCode)
+            expect(result.reservedAt).toBe('2026-11-25T21:00:00.000Z')
+        })
+
+        it('should clear the code when leaving reservada via changeStatus or update', async () => {
+            const created = await service.create(reservedDTO)
+            const freed = await service.changeStatus(created.id, { status: 'libre' })
+            expect(freed.reservationCode).toBeNull()
+
+            const reservedAgain = await service.changeStatus(created.id, { status: 'reservada' })
+            const updated = await service.update(created.id, {
+                number: 5,
+                description: null,
+                capacity: 4,
+                status: 'ocupada'
+            })
+            expect(reservedAgain.reservationCode).not.toBeNull()
+            expect(updated.reservationCode).toBeNull()
+        })
+
+        it('should redeem a reservation case-insensitively and occupy the table', async () => {
+            const created = await service.create(reservedDTO)
+
+            const result = await service.redeemReservation(
+                'rest-1',
+                created.reservationCode!.toLowerCase(),
+                4
+            )
+
+            expect(result.status).toBe('ocupada')
+            expect(result.reservationCode).toBeNull()
+            expect(result.reservedAt).toBeNull()
+            expect(result.reservedFor).toBeNull()
+
+            const saved = await repo.findById(created.id)
+            expect(saved?.status).toBe('ocupada')
+        })
+
+        it('should fail with an invalid code', async () => {
+            await service.create(reservedDTO)
+
+            await expect(service.redeemReservation('rest-1', 'ZZZZ', 2))
+                .rejects.toThrow(InvalidReservationCodeError)
+        })
+
+        it('should fail when the reservation belongs to another restaurant', async () => {
+            const created = await service.create(reservedDTO)
+
+            await expect(service.redeemReservation('rest-2', created.reservationCode!, 2))
+                .rejects.toThrow(InvalidReservationCodeError)
+        })
+
+        it('should fail when the table is no longer reserved', async () => {
+            const created = await service.create(reservedDTO)
+            const code = created.reservationCode!
+            await service.changeStatus(created.id, { status: 'libre' })
+
+            await expect(service.redeemReservation('rest-1', code, 2))
+                .rejects.toThrow(InvalidReservationCodeError)
+        })
+
+        it('should fail when the party size exceeds the table capacity', async () => {
+            const created = await service.create(reservedDTO)
+
+            await expect(service.redeemReservation('rest-1', created.reservationCode!, 5))
+                .rejects.toThrow(TableCapacityExceededError)
+        })
+
+        it('should fail with an invalid party size', async () => {
+            const created = await service.create(reservedDTO)
+
+            await expect(service.redeemReservation('rest-1', created.reservationCode!, 0))
+                .rejects.toThrow(InvalidPartySizeError)
+        })
+
+        it('should not allow redeeming the same code twice', async () => {
+            const created = await service.create(reservedDTO)
+            const code = created.reservationCode!
+
+            await service.redeemReservation('rest-1', code, 2)
+
+            await expect(service.redeemReservation('rest-1', code, 2))
+                .rejects.toThrow(InvalidReservationCodeError)
+        })
+    })
+
 })

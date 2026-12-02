@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto'
+import { randomInt, randomUUID } from 'crypto'
 import type { Table, TableStatusType } from '@models/table.model.js'
 import { normalizeTableStatus } from '@models/table.model.js'
 import type { TableRepository } from '@repositories/table.repository.js'
@@ -11,10 +11,16 @@ import {
     TableNotAvailableError,
     TableCapacityExceededError,
     InvalidPartySizeError,
-    InvalidReservationDataError
+    InvalidReservationDataError,
+    InvalidReservationCodeError,
+    ReservationNotAvailableError,
+    ReservationCodeGenerationError
 } from '@errors/DomainErrors.js'
 
 const ISO_DATE_TIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/
+const RESERVATION_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const RESERVATION_CODE_LENGTH = 4
+const RESERVATION_CODE_MAX_ATTEMPTS = 20
 
 export interface CreateTableDTO {
     restaurantId: string
@@ -53,6 +59,9 @@ export class TableService {
         const now = new Date().toISOString()
         const status = normalizeTableStatus(dto.status ?? 'libre')
         const reservation = this.buildReservationData(status, dto.reservedAt, dto.reservedFor)
+        const reservationCode = status === 'reservada'
+            ? await this.generateUniqueReservationCode(dto.restaurantId)
+            : null
         const table = this.buildTable({
             id: randomUUID(),
             restaurantId: dto.restaurantId,
@@ -62,6 +71,7 @@ export class TableService {
             status,
             reservedAt: reservation.reservedAt,
             reservedFor: reservation.reservedFor,
+            reservationCode,
             createdAt: now,
             updatedAt: now
         })
@@ -83,6 +93,7 @@ export class TableService {
 
         const status = normalizeTableStatus(dto.status)
         const reservation = this.buildReservationData(status, dto.reservedAt, dto.reservedFor)
+        const reservationCode = await this.resolveReservationCode(status, existing)
         const updatedTable = this.buildTable({
             id: existing.id,
             restaurantId: existing.restaurantId,
@@ -92,6 +103,7 @@ export class TableService {
             status,
             reservedAt: reservation.reservedAt,
             reservedFor: reservation.reservedFor,
+            reservationCode,
             createdAt: existing.createdAt,
             updatedAt: new Date().toISOString()
         })
@@ -149,6 +161,7 @@ export class TableService {
             status: 'ocupada',
             reservedAt: null,
             reservedFor: null,
+            reservationCode: null,
             updatedAt: new Date().toISOString()
         }
         await this.tableRepository.save(updated)
@@ -163,15 +176,42 @@ export class TableService {
 
         const status = normalizeTableStatus(dto.status)
         const reservation = this.buildReservationData(status, dto.reservedAt, dto.reservedFor)
+        const reservationCode = await this.resolveReservationCode(status, table)
         const updated: Table = {
             ...table,
             status,
             reservedAt: reservation.reservedAt,
             reservedFor: reservation.reservedFor,
+            reservationCode,
             updatedAt: new Date().toISOString()
         }
         await this.tableRepository.save(updated)
         return updated
+    }
+
+    async redeemReservation(restaurantId: string, code: string, partySize: number): Promise<Table> {
+        const size = this.validatePartySize(partySize)
+        const normalizedCode = this.normalizeReservationCode(code)
+        const table = await this.tableRepository.findByReservationCode(restaurantId, normalizedCode)
+        if (!table) {
+            throw new InvalidReservationCodeError()
+        }
+        if (table.status !== 'reservada') {
+            throw new ReservationNotAvailableError()
+        }
+        if (size > table.capacity) {
+            throw new TableCapacityExceededError()
+        }
+
+        const redeemed = await this.tableRepository.redeemReservation(
+            table.id,
+            normalizedCode,
+            new Date().toISOString()
+        )
+        if (!redeemed) {
+            throw new InvalidReservationCodeError()
+        }
+        return redeemed
     }
 
     private buildTable(props: {
@@ -183,6 +223,7 @@ export class TableService {
         status: string
         reservedAt: string | null
         reservedFor: string | null
+        reservationCode: string | null
         createdAt: string
         updatedAt: string
     }): Table {
@@ -195,6 +236,7 @@ export class TableService {
             status: normalizeTableStatus(props.status),
             reservedAt: props.reservedAt,
             reservedFor: props.reservedFor,
+            reservationCode: props.reservationCode,
             createdAt: props.createdAt,
             updatedAt: props.updatedAt
         }
@@ -232,6 +274,46 @@ export class TableService {
             throw new InvalidPartySizeError()
         }
         return value
+    }
+
+    private async resolveReservationCode(status: TableStatusType, existing: Table): Promise<string | null> {
+        if (status !== 'reservada') {
+            return null
+        }
+        if (existing.status === 'reservada' && existing.reservationCode) {
+            return existing.reservationCode
+        }
+        return this.generateUniqueReservationCode(existing.restaurantId)
+    }
+
+    private async generateUniqueReservationCode(restaurantId: string): Promise<string> {
+        for (let attempt = 0; attempt < RESERVATION_CODE_MAX_ATTEMPTS; attempt++) {
+            const code = this.generateReservationCode()
+            const existing = await this.tableRepository.findByReservationCode(restaurantId, code)
+            if (!existing) {
+                return code
+            }
+        }
+        throw new ReservationCodeGenerationError()
+    }
+
+    private generateReservationCode(): string {
+        let code = ''
+        for (let i = 0; i < RESERVATION_CODE_LENGTH; i++) {
+            code += RESERVATION_CODE_ALPHABET.charAt(randomInt(0, RESERVATION_CODE_ALPHABET.length))
+        }
+        return code
+    }
+
+    private normalizeReservationCode(code: string): string {
+        if (typeof code !== 'string') {
+            throw new InvalidReservationCodeError()
+        }
+        const normalized = code.trim().toUpperCase()
+        if (normalized.length !== RESERVATION_CODE_LENGTH) {
+            throw new InvalidReservationCodeError()
+        }
+        return normalized
     }
 
     private buildReservationData(status: TableStatusType, reservedAt?: string | null, reservedFor?: string | null): { reservedAt: string | null, reservedFor: string | null } {

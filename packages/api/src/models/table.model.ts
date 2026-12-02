@@ -13,6 +13,7 @@ export interface Table {
     status: TableStatusType
     reservedAt: string | null
     reservedFor: string | null
+    reservationCode: string | null
     createdAt: string
     updatedAt: string
 }
