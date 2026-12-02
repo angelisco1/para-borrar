@@ -75,22 +75,22 @@ const seed = async () => {
         reservationDate.setDate(reservationDate.getDate() + 1)
         reservationDate.setHours(20, 30, 0, 0)
 
-        const tablesRest1: Array<{ id: string, number: number, description: string, capacity: number, status: string, reservedAt: string | null, reservedFor: string | null }> = [
-            { id: 'table-rest-1-1', number: 1, description: 'Mesa cerca de la barra', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-2', number: 2, description: 'Mesa en la terraza', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-3', number: 3, description: 'Mesa del rincón', capacity: 2, status: 'libre', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-4', number: 4, description: 'Mesa junto a la puerta', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-5', number: 5, description: 'Mesa junto a la ventana', capacity: 4, status: 'ocupada', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-6', number: 6, description: 'Mesa del salón principal', capacity: 6, status: 'libre', reservedAt: null, reservedFor: null },
-            { id: 'table-rest-1-7', number: 7, description: 'Mesa pequeña del interior', capacity: 2, status: 'reservada', reservedAt: reservationDate.toISOString(), reservedFor: 'Ana Ruiz · 600123456' },
-            { id: 'table-rest-1-8', number: 8, description: 'Mesa grande del fondo', capacity: 6, status: 'libre', reservedAt: null, reservedFor: null }
+        const tablesRest1: Array<{ id: string, number: number, description: string, capacity: number, status: string, reservedAt: string | null, reservedFor: string | null, reservationCode: string | null }> = [
+            { id: 'table-rest-1-1', number: 1, description: 'Mesa cerca de la barra', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-2', number: 2, description: 'Mesa en la terraza', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-3', number: 3, description: 'Mesa del rincón', capacity: 2, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-4', number: 4, description: 'Mesa junto a la puerta', capacity: 4, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-5', number: 5, description: 'Mesa junto a la ventana', capacity: 4, status: 'ocupada', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-6', number: 6, description: 'Mesa del salón principal', capacity: 6, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null },
+            { id: 'table-rest-1-7', number: 7, description: 'Mesa pequeña del interior', capacity: 2, status: 'reservada', reservedAt: reservationDate.toISOString(), reservedFor: 'Ana Ruiz · 600123456', reservationCode: 'ABCD' },
+            { id: 'table-rest-1-8', number: 8, description: 'Mesa grande del fondo', capacity: 6, status: 'libre', reservedAt: null, reservedFor: null, reservationCode: null }
         ]
 
         for (const table of tablesRest1) {
             await dbConfig.run(`
-                INSERT OR IGNORE INTO tables (id, number, description, capacity, status, reserved_at, reserved_for, restaurant_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [table.id, table.number, table.description, table.capacity, table.status, table.reservedAt, table.reservedFor, 'rest-1', new Date().toISOString(), new Date().toISOString()])
+                INSERT OR IGNORE INTO tables (id, number, description, capacity, status, reserved_at, reserved_for, reservation_code, restaurant_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [table.id, table.number, table.description, table.capacity, table.status, table.reservedAt, table.reservedFor, table.reservationCode, 'rest-1', new Date().toISOString(), new Date().toISOString()])
         }
 
         const tablesRest2 = [
@@ -102,9 +102,9 @@ const seed = async () => {
 
         for (const table of tablesRest2) {
             await dbConfig.run(`
-                INSERT OR IGNORE INTO tables (id, number, description, capacity, status, reserved_at, reserved_for, restaurant_id, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [table.id, table.number, table.description, table.capacity, 'libre', null, null, 'rest-2', new Date().toISOString(), new Date().toISOString()])
+                INSERT OR IGNORE INTO tables (id, number, description, capacity, status, reserved_at, reserved_for, reservation_code, restaurant_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [table.id, table.number, table.description, table.capacity, 'libre', null, null, null, 'rest-2', new Date().toISOString(), new Date().toISOString()])
         }
 
         console.log('Tables created.')

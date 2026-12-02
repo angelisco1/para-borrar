@@ -28,3 +28,14 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.reservation-code {
+  font-size: 12px;
+  color: var(--yellow);
+}
+
+.reservation-code strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 15px;
+  letter-spacing: 0.15em;
+}

@@ -25,6 +25,15 @@ describe('table routes (middlewares)', () => {
         expect(response.body).toEqual({ error: 'Forbidden: Insufficient permissions' })
     })
 
+    it('should respond 401 when no token is provided to redeem a reservation', async () => {
+        const response = await request(app)
+            .post('/api/v1/restaurants/rest-1/tables/redeem')
+            .send({ code: 'ABCD', partySize: 2 })
+
+        expect(response.status).toBe(401)
+        expect(response.body).toEqual({ error: 'Unauthorized: No token provided' })
+    })
+
     it('should respond 403 when a cliente tries to create a table', async () => {
         const response = await request(app)
             .post('/api/v1/restaurants/rest-1/tables')

@@ -94,6 +94,7 @@ erDiagram
         TEXT status
         TEXT reserved_at
         TEXT reserved_for
+        TEXT reservation_code
         TEXT restaurant_id FK
         TEXT created_at
         TEXT updated_at
@@ -242,6 +243,7 @@ Mesas de cada restaurante, con su estado operativo y sus datos de reserva.
 | `status` | TEXT | No | Estado: libre, ocupada, reservada (default: `libre`) |
 | `reserved_at` | TEXT | Sí | Fecha/hora prevista de la reserva (ISO 8601); solo informado con `status = 'reservada'` |
 | `reserved_for` | TEXT | Sí | Nombre o teléfono de quien reserva; solo informado con `status = 'reservada'` |
+| `reservation_code` | TEXT | Sí | Código de 4 caracteres para canjear la reserva; solo informado con `status = 'reservada'` |
 | `restaurant_id` | TEXT | No | FK → `restaurants.id` |
 | `created_at` | TEXT | No | Fecha de creación |
 | `updated_at` | TEXT | No | Fecha de última actualización |
@@ -249,7 +251,9 @@ Mesas de cada restaurante, con su estado operativo y sus datos de reserva.
 **Restricciones:**
 
 - `UNIQUE(restaurant_id, number)`: el número de mesa es único dentro de cada restaurante.
-- `reserved_at` / `reserved_for` se limpian (vuelven a `null`) al pasar de `reservada` a cualquier otro estado.
+- Índice único parcial `(restaurant_id, reservation_code) WHERE reservation_code IS NOT NULL`: el código de reserva es único entre las reservas activas de un mismo restaurante.
+- `reservation_code` se genera automáticamente al entrar en `reservada` (alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, sin caracteres ambiguos como `O/0` e `I/1`) y se conserva al editar los datos de la reserva.
+- `reserved_at`, `reserved_for` y `reservation_code` se limpian (vuelven a `null`) al pasar de `reservada` a cualquier otro estado, incluido el canje de la reserva (que pasa la mesa a `ocupada`).
 - No hay FK desde `orders.table_id`: borrar una mesa deja los pedidos con `table_id` huérfano, y crear un pedido no valida que la mesa exista.
 
 ---
@@ -276,5 +280,5 @@ Mesas de cada restaurante, con su estado operativo y sus datos de reserva.
 - **Fechas**: Almacenadas como TEXT en formato ISO 8601 (`new Date().toISOString()`).
 - **Booleanos**: SQLite no tiene tipo BOOLEAN; se usa INTEGER (0 = false, 1 = true).
 - **Nomenclatura**: las columnas son `snake_case` y las propiedades TypeScript `camelCase`. La conversión se hace con alias en el propio SQL (`owner_first_name as ownerFirstName`).
-- **Migraciones**: Las tablas se crean automáticamente en `Database.initialize()` con `CREATE TABLE IF NOT EXISTS`.
-- **Sin migrations framework**: No se usa un sistema de migraciones formal. Los cambios de esquema se hacen modificando `runInitialMigrations()`. Como solo se ejecuta `CREATE TABLE IF NOT EXISTS`, **añadir una columna no afecta a una base de datos ya creada**: hay que borrar `packages/api/resttek.db` y volver a sembrar.
+- **Migraciones**: Las tablas se crean automáticamente en `Database.initialize()` con `CREATE TABLE IF NOT EXISTS` y se completan con migraciones idempotentes (por ejemplo, `ALTER TABLE ... ADD COLUMN` para `reservation_code` si la columna no existe).
+- **Sin migrations framework**: No se usa un sistema de migraciones formal. Los cambios de esquema se hacen modificando `runInitialMigrations()`. Para garantizar que una base de datos ya creada reciba columnas nuevas, se comprueba `PRAGMA table_info` antes de ejecutar el `ALTER TABLE` correspondiente.

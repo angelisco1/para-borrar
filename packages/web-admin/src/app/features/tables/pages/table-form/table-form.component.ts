@@ -34,7 +34,8 @@ export class TableFormComponent implements OnInit {
     capacity: 4,
     status: 'libre' as TableStatus,
     reservedAt: '',
-    reservedFor: ''
+    reservedFor: '',
+    reservationCode: ''
   }
 
   get pageTitle(): string {
@@ -66,7 +67,8 @@ export class TableFormComponent implements OnInit {
         capacity: table.capacity,
         status: table.status,
         reservedAt: this.toLocalDateTime(table.reservedAt),
-        reservedFor: table.reservedFor ?? ''
+        reservedFor: table.reservedFor ?? '',
+        reservationCode: table.reservationCode ?? ''
       }
     } catch {
       this.error.set('No se pudo cargar la mesa.')

@@ -92,13 +92,42 @@ export class TableController {
         try {
             const minCapacity = Number(req.query.minCapacity ?? 1)
             const tables = await this.tableService.listAvailable(req.params.restaurantId as string, minCapacity)
-            res.status(200).json(tables.map(t => this.toJSON(t)))
+            res.status(200).json(tables.map(t => this.toPublicJSON(t)))
+        } catch (error) {
+            next(error)
+        }
+    }
+
+    redeem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        try {
+            const table = await this.tableService.redeemReservation(
+                req.params.restaurantId as string,
+                req.body.code,
+                req.body.partySize
+            )
+            res.status(200).json(this.toJSON(table))
         } catch (error) {
             next(error)
         }
     }
 
     private toJSON(table: Table) {
+        return {
+            id: table.id,
+            restaurantId: table.restaurantId,
+            number: table.number,
+            description: table.description,
+            capacity: table.capacity,
+            status: table.status,
+            reservedAt: table.reservedAt,
+            reservedFor: table.reservedFor,
+            reservationCode: table.reservationCode,
+            createdAt: table.createdAt,
+            updatedAt: table.updatedAt
+        }
+    }
+
+    private toPublicJSON(table: Table) {
         return {
             id: table.id,
             restaurantId: table.restaurantId,

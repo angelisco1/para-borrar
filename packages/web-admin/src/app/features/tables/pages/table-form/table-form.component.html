@@ -52,6 +52,13 @@
             <div class="fake-label">Reservada para (nombre o teléfono, opcional)</div>
             <input type="text" class="form-control" [(ngModel)]="form.reservedFor" name="reservedFor" placeholder="Ana Ruiz · 600123456" />
           </div>
+
+          @if (form.reservationCode) {
+            <div class="form-group">
+              <div class="fake-label">Código de reserva</div>
+              <input type="text" class="form-control" [value]="form.reservationCode" readonly />
+            </div>
+          }
         </div>
       </div>
     }

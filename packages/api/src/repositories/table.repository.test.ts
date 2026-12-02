@@ -16,6 +16,7 @@ describe('SqliteTableRepository (Integration)', () => {
         status: 'libre',
         reservedAt: null,
         reservedFor: null,
+        reservationCode: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         ...overrides
@@ -67,6 +68,41 @@ describe('SqliteTableRepository (Integration)', () => {
 
         const found = await repo.findById('t1')
         expect(found?.status).toBe('ocupada')
+    })
+
+    it('should save and find a reservation code', async () => {
+        await repo.save(buildTable({
+            id: 't3',
+            number: 3,
+            status: 'reservada',
+            reservedAt: '2026-11-24T20:30:00.000Z',
+            reservedFor: 'Ana Ruiz',
+            reservationCode: 'ABCD'
+        }))
+
+        const found = await repo.findByReservationCode('r1', 'ABCD')
+        expect(found?.id).toBe('t3')
+        expect(found?.reservationCode).toBe('ABCD')
+    })
+
+    it('should atomically redeem a reservation', async () => {
+        await repo.save(buildTable({
+            id: 't4',
+            number: 4,
+            status: 'reservada',
+            reservedAt: '2026-11-24T20:30:00.000Z',
+            reservedFor: 'Ana Ruiz',
+            reservationCode: 'WXYZ'
+        }))
+
+        const redeemed = await repo.redeemReservation('t4', 'WXYZ', new Date().toISOString())
+        expect(redeemed?.status).toBe('ocupada')
+        expect(redeemed?.reservationCode).toBeNull()
+        expect(redeemed?.reservedAt).toBeNull()
+        expect(redeemed?.reservedFor).toBeNull()
+
+        const second = await repo.redeemReservation('t4', 'WXYZ', new Date().toISOString())
+        expect(second).toBeNull()
     })
 
     it('should delete a table', async () => {

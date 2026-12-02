@@ -20,4 +20,11 @@ export class TableService {
       partySize
     })
   }
+
+  redeemReservation(restaurantId: string, code: string, partySize: number): Observable<Table> {
+    return this.http.post<Table>(`${this.apiUrl}/restaurants/${restaurantId}/tables/redeem`, {
+      code,
+      partySize
+    })
+  }
 }

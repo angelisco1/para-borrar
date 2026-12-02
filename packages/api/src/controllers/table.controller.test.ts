@@ -13,6 +13,7 @@ const baseTable: Table = {
     status: 'libre',
     reservedAt: null,
     reservedFor: null,
+    reservationCode: null,
     createdAt: '2026-11-20T10:00:00.000Z',
     updatedAt: '2026-11-20T10:00:00.000Z'
 }
@@ -63,6 +64,7 @@ describe('TableController (CRUD)', () => {
             status: 'libre',
             reservedAt: null,
             reservedFor: null,
+            reservationCode: null,
             createdAt: '2026-11-20T10:00:00.000Z',
             updatedAt: '2026-11-20T10:00:00.000Z'
         })
@@ -151,10 +153,18 @@ describe('TableController (estado, ocupación y disponibilidad)', () => {
                 ...baseTable,
                 status: 'reservada',
                 reservedAt: '2026-11-24T20:30:00.000Z',
-                reservedFor: 'Ana Ruiz · 600123456'
+                reservedFor: 'Ana Ruiz · 600123456',
+                reservationCode: 'ABCD'
             }),
             occupy: vi.fn().mockResolvedValue({ ...baseTable, status: 'ocupada' }),
-            listAvailable: vi.fn().mockResolvedValue([baseTable])
+            listAvailable: vi.fn().mockResolvedValue([baseTable]),
+            redeemReservation: vi.fn().mockResolvedValue({
+                ...baseTable,
+                status: 'ocupada',
+                reservedAt: null,
+                reservedFor: null,
+                reservationCode: null
+            })
         }
         controller = new TableController(service as unknown as TableService)
         res = buildRes()
@@ -174,8 +184,29 @@ describe('TableController (estado, ocupación y disponibilidad)', () => {
             reservedFor: 'Ana Ruiz · 600123456'
         })
         expect(res.status).toHaveBeenCalledWith(200)
-        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'reservada' }))
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'reservada', reservationCode: 'ABCD' }))
         expect(next).not.toHaveBeenCalled()
+    })
+
+    it('should redeem a reservation and respond 200 with the occupied table', async () => {
+        await controller.redeem(reqFor({}, { code: 'abcd', partySize: 2 }), res, next)
+
+        expect(service.redeemReservation).toHaveBeenCalledWith('rest-1', 'abcd', 2)
+        expect(res.status).toHaveBeenCalledWith(200)
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+            status: 'ocupada',
+            reservationCode: null
+        }))
+        expect(next).not.toHaveBeenCalled()
+    })
+
+    it('should delegate redeem errors to next', async () => {
+        service.redeemReservation.mockRejectedValueOnce(new TableNotAvailableError())
+
+        await controller.redeem(reqFor({}, { code: 'ABCD', partySize: 2 }), res, next)
+
+        expect(next).toHaveBeenCalledWith(expect.any(TableNotAvailableError))
+        expect(res.status).not.toHaveBeenCalled()
     })
 
     it('should respond 200 with the occupied table', async () => {
@@ -193,6 +224,7 @@ describe('TableController (estado, ocupación y disponibilidad)', () => {
         expect(service.listAvailable).toHaveBeenCalledWith('rest-1', 4)
         expect(res.status).toHaveBeenCalledWith(200)
         expect(res.json).toHaveBeenCalledWith([expect.objectContaining({ id: 't1' })])
+        expect(res.json.mock.calls[0]?.[0]?.[0]).not.toHaveProperty('reservationCode')
         expect(next).not.toHaveBeenCalled()
     })
 

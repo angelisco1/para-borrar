@@ -42,6 +42,14 @@
                 @if (table.reservedAt) {
                   <span class="reservation-at">{{ formatDateTime(table.reservedAt) }}</span>
                 }
+                @if (table.reservationCode) {
+                  <div class="reservation-code-row">
+                    <span class="reservation-code">{{ table.reservationCode }}</span>
+                    <button type="button" class="btn btn-sm btn-secondary" (click)="copyReservationCode(table.reservationCode)">
+                      {{ copiedCode() === table.reservationCode ? 'Copiado' : 'Copiar código' }}
+                    </button>
+                  </div>
+                }
               </div>
             }
 

@@ -27,6 +27,7 @@ export class TableListComponent implements OnInit, OnDestroy {
   readonly reserveDate = signal('');
   readonly reserveName = signal('');
   readonly reserveError = signal<string | null>(null);
+  readonly copiedCode = signal<string | null>(null);
 
   ngOnInit(): void {
     this.restaurantId = this.authStore.user()?.restaurantId ?? null;
@@ -85,6 +86,17 @@ export class TableListComponent implements OnInit, OnDestroy {
 
   onReserveNameInput(event: Event): void {
     this.reserveName.set((event.target as HTMLInputElement).value);
+  }
+
+  copyReservationCode(code: string): void {
+    if (!navigator.clipboard) {
+      return;
+    }
+    navigator.clipboard.writeText(code).then(() => {
+      this.copiedCode.set(code);
+    }).catch(() => {
+      this.copiedCode.set(null);
+    });
   }
 
   getStatusClass(status: string): string {
