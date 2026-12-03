@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor de JSON</title>
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #eef1f5; --border: #d5dae1;
+  --text: #1b1f24; --muted: #57606a; --accent: #0a58ca; --accent-soft: #e3edff;
+  --user: #e9f5ec; --user-border: #2f8a4c; --tool: #fff6e5; --tool-border: #b26a00;
+  --think: #f3effa; --think-border: #6f42c1; --ok: #1a7f37; --err: #c62828;
+  --code-bg: #f0f2f5; --focus: #ff8c00;
+  --k: #8250df; --s: #0a7a3c; --n: #b35900; --b: #0550ae; --null: #6e7781;
+  --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216; --surface: #171b21; --surface-2: #1f252d; --border: #333b45;
+    --text: #e6e9ed; --muted: #a2abb5; --accent: #6ea8fe; --accent-soft: #1b2a44;
+    --user: #14261b; --user-border: #4cc272; --tool: #2a2113; --tool-border: #e0a040;
+    --think: #221b31; --think-border: #b392f0; --ok: #4cc272; --err: #ff7b72;
+    --code-bg: #0b0e12; --focus: #ffb347;
+    --k: #d2a8ff; --s: #7ee2a8; --n: #ffa657; --b: #79c0ff; --null: #8b949e;
+  }
+}
+* { box-sizing: border-box; }
+html { font-size: 17px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 1rem; top: 1rem; background: var(--surface); padding: .5rem 1rem; z-index: 10; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+header.top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 1rem; }
+.wrap { max-width: 1000px; margin: 0 auto; padding: 0 1rem; }
+header.top .wrap { padding: 0; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+h1 { font-size: 1.35rem; margin: 0; }
+h2 { font-size: 1.25rem; margin: 1.5rem 0 .75rem; }
+button, .btn { font: inherit; font-size: .9rem; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: .45rem .9rem; border-radius: 8px; min-height: 40px; }
+button:hover, .btn:hover { background: var(--surface-2); }
+.btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary:hover { filter: brightness(1.1); background: var(--accent); }
+@media (prefers-color-scheme: dark) { .btn-primary { color: #0b0e12; } }
+
+#drop { margin: 1.5rem 0; border: 2px dashed var(--border); border-radius: var(--radius); padding: 2rem 1rem; text-align: center; background: var(--surface); transition: border-color .15s, background .15s; }
+#drop.over { border-color: var(--accent); background: var(--accent-soft); }
+#drop p { margin: .4rem 0; color: var(--muted); }
+#drop .actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; margin-top: 1rem; }
+#paste-area { display: none; margin-top: 1rem; text-align: left; }
+#paste-area.open { display: block; }
+#paste-area textarea { width: 100%; min-height: 160px; font: .85rem/1.5 var(--mono); padding: .75rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.error { color: var(--err); font-weight: 600; }
+
+.file-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 1.25rem 0 .5rem; }
+.file-bar .name { font-weight: 600; word-break: break-all; }
+.file-bar .meta { color: var(--muted); font-size: .9rem; }
+
+[role=tablist] { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-top: 1rem; overflow-x: auto; }
+[role=tab] { border: none; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; background: none; padding: .6rem 1rem; color: var(--muted); font-weight: 600; }
+[role=tab][aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); }
+[role=tabpanel] { padding: 1rem 0 3rem; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .75rem; margin: 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem 1rem; }
+.card dt { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.card dd { margin: .2rem 0 0; font-size: 1.1rem; font-weight: 600; word-break: break-word; }
+.card dd small { display: block; font-size: .8rem; font-weight: 400; color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .9rem; margin: 1.25rem 0 1rem; position: sticky; top: 0; z-index: 5; }
+.toolbar label { display: inline-flex; gap: .4rem; align-items: center; font-size: .9rem; cursor: pointer; }
+.toolbar input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.toolbar input[type=search] { font: inherit; font-size: .9rem; padding: .4rem .7rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); min-width: 0; flex: 1 1 180px; min-height: 40px; }
+.toolbar .spacer { flex: 1; }
+
+ol.timeline { list-style: none; padding: 0; margin: 0; }
+.turn { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 1rem; overflow: hidden; }
+.turn > header { display: flex; flex-wrap: wrap; gap: .3rem .75rem; align-items: baseline; padding: .6rem 1rem; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: .88rem; color: var(--muted); }
+.turn > header strong { color: var(--text); font-size: .95rem; }
+.turn.user { border-left: 5px solid var(--user-border); }
+.turn.user .body { background: var(--user); }
+.turn.assistant { border-left: 5px solid var(--accent); }
+.turn.other { border-left: 5px solid var(--muted); }
+.turn .body { padding: .75rem 1rem; }
+.badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; border: 1px solid currentColor; }
+.badge.ok { color: var(--ok); } .badge.err { color: var(--err); }
+
+.part { margin: .6rem 0; }
+details.part { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+details.part > summary { cursor: pointer; padding: .5rem .8rem; list-style: none; display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+details.part > summary::-webkit-details-marker { display: none; }
+details.part > summary::before { content: "▸"; display: inline-block; transition: transform .15s; color: var(--muted); }
+details.part[open] > summary::before { transform: rotate(90deg); }
+details.part > .inner { padding: .25rem .9rem .8rem; border-top: 1px solid var(--border); }
+details.reasoning { border-left: 4px solid var(--think-border); background: var(--think); }
+details.tool { border-left: 4px solid var(--tool-border); background: var(--tool); }
+.part-label { font-weight: 700; }
+.part-sub { color: var(--muted); font-size: .88rem; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; flex: 1 1 200px; }
+.reasoning .inner { font-style: italic; color: var(--muted); }
+.field-title { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: .8rem 0 .3rem; }
+
+pre, code { font-family: var(--mono); font-size: .84rem; }
+pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: .75rem; overflow: auto; max-height: 480px; white-space: pre-wrap; word-break: break-word; margin: .4rem 0; }
+:not(pre) > code { background: var(--code-bg); padding: .1rem .35rem; border-radius: 4px; }
+.md h1, .md h2, .md h3, .md h4 { font-size: 1.05rem; margin: 1rem 0 .4rem; }
+.md p { margin: .5rem 0; }
+.md ul, .md ol { padding-left: 1.4rem; margin: .4rem 0; }
+.md table { border-collapse: collapse; margin: .5rem 0; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: .3rem .6rem; text-align: left; }
+.md blockquote { margin: .5rem 0; padding-left: .8rem; border-left: 3px solid var(--border); color: var(--muted); }
+mark { background: #ffe066; color: #000; border-radius: 2px; }
+
+/* Árbol genérico */
+.tree { font-family: var(--mono); font-size: .86rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .75rem; overflow-x: auto; }
+.tree ul { list-style: none; margin: 0; padding-left: 1.3rem; border-left: 1px dashed var(--border); }
+.tree > ul { padding-left: 0; border: none; }
+.tree li { margin: .1rem 0; }
+.tree details > summary { cursor: pointer; list-style: none; padding: .05rem .2rem; border-radius: 4px; }
+.tree details > summary::-webkit-details-marker { display: none; }
+.tree details > summary::before { content: "▸ "; color: var(--muted); }
+.tree details[open] > summary::before { content: "▾ "; }
+.tree summary:hover { background: var(--surface-2); }
+.tree .leaf { padding-left: 1rem; }
+.t-key { color: var(--k); font-weight: 600; }
+.t-str { color: var(--s); white-space: pre-wrap; word-break: break-word; }
+.t-num { color: var(--n); } .t-bool { color: var(--b); } .t-null { color: var(--null); font-style: italic; }
+.t-meta { color: var(--muted); font-style: italic; }
+.t-hint { color: var(--muted); font-family: system-ui, sans-serif; font-size: .8rem; margin-left: .4rem; }
+.long-str { display: inline; }
+.empty { color: var(--muted); text-align: center; padding: 2rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media print { .toolbar, #drop, [role=tablist], header.top button { display: none !important; } details { display: block; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+<header class="top">
+  <div class="wrap">
+    <h1>📄 Visor de JSON</h1>
+    <button type="button" id="btn-new" hidden>Cargar otro archivo</button>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section id="drop" aria-labelledby="drop-title">
+    <h2 id="drop-title" style="margin-top:0">Carga un archivo JSON</h2>
+    <p>Arrastra aquí un archivo <code>.json</code>, selecciónalo desde tu equipo o pega el contenido.</p>
+    <p>Las sesiones de agentes (con <code>messages</code>) se muestran como una conversación; cualquier otro JSON, como un árbol navegable.</p>
+    <p><small>El archivo se procesa solo en tu navegador: no se envía a ningún sitio.</small></p>
+    <div class="actions">
+      <button type="button" class="btn-primary" id="btn-file">Elegir archivo…</button>
+      <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
+      <button type="button" id="btn-paste" aria-expanded="false" aria-controls="paste-area">Pegar JSON</button>
+    </div>
+    <div id="paste-area">
+      <label for="paste-text" class="field-title">Contenido JSON</label>
+      <textarea id="paste-text" spellcheck="false" placeholder='{"hola": "mundo"}'></textarea>
+      <button type="button" id="btn-load-paste" class="btn-primary">Mostrar</button>
+    </div>
+    <p id="err" class="error" role="alert"></p>
+  </section>
+
+  <section id="viewer" hidden aria-label="Contenido del archivo">
+    <div class="file-bar">
+      <span class="name" id="file-name"></span>
+      <span class="meta" id="file-meta"></span>
+    </div>
+    <div role="tablist" aria-label="Modo de visualización" id="tabs"></div>
+    <div id="panels"></div>
+  </section>
+  <p id="live" class="sr-only" aria-live="polite"></p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtNum = n => typeof n === 'number' ? n.toLocaleString('es-ES') : '—';
+  const isEpochMs = v => typeof v === 'number' && v > 9.4e11 && v < 4.2e12;
+  const isEpochS = v => typeof v === 'number' && Number.isInteger(v) && v > 9.4e8 && v < 4.2e9;
+  const fmtDate = ms => new Date(ms).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'medium' });
+  const fmtTime = ms => new Date(ms).toLocaleTimeString('es-ES');
+  const fmtDur = ms => {
+    if (typeof ms !== 'number' || ms < 0) return '—';
+    if (ms < 1000) return ms + ' ms';
+    const s = ms / 1000;
+    if (s < 60) return s.toFixed(1).replace('.', ',') + ' s';
+    const m = Math.floor(s / 60), r = Math.round(s % 60);
+    return m < 60 ? `${m} min ${r} s` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  };
+  const fmtBytes = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
+  const announce = t => { $('#live').textContent = ''; setTimeout(() => $('#live').textContent = t, 50); };
+
+  /* ---------- Markdown mínimo y seguro (escapa primero) ---------- */
+  function inline(s) {
+    s = esc(s);
+    const codes = [];
+    s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+         .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<em>$2</em>')
+         .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+         .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+  }
+  function markdown(src) {
+    const lines = String(src).replace(/\r\n/g, '\n').split('\n');
+    let html = '', i = 0;
+    while (i < lines.length) {
+      const l = lines[i];
+      let m;
+      if ((m = l.match(/^\s*```(\w*)/))) {
+        const buf = []; i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        html += `<pre><code${m[1] ? ` data-lang="${esc(m[1])}"` : ''}>${esc(buf.join('\n'))}</code></pre>`;
+        continue;
+      }
+      if ((m = l.match(/^(#{1,6})\s+(.*)/))) { const n = Math.min(m[1].length + 2, 6); html += `<h${n}>${inline(m[2])}</h${n}>`; i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
+        const row = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const head = row(l); i += 2;
+        let t = '<table><thead><tr>' + head.map(h => `<th scope="col">${inline(h)}</th>`).join('') + '</tr></thead><tbody>';
+        while (i < lines.length && /^\s*\|/.test(lines[i])) t += '<tr>' + row(lines[i++]).map(c => `<td>${inline(c)}</td>`).join('') + '</tr>';
+        html += t + '</tbody></table>'; continue;
+      }
+      if (/^\s*([-*+]|\d+\.)\s+/.test(l)) {
+        const ordered = /^\s*\d+\./.test(l), tag = ordered ? 'ol' : 'ul';
+        html += `<${tag}>`;
+        while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+          html += `<li>${inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, '').replace(/^\[ \]\s*/, '☐ ').replace(/^\[x\]\s*/i, '☑ '))}</li>`; i++;
+        }
+        html += `</${tag}>`; continue;
+      }
+      if (/^>\s?/.test(l)) {
+        const buf = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ''));
+        html += `<blockquote>${markdown(buf.join('\n'))}</blockquote>`; continue;
+      }
+      if (/^\s*(---|\*\*\*)\s*$/.test(l)) { html += '<hr>'; i++; continue; }
+      if (!l.trim()) { i++; continue; }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*([-*+]|\d+\.)\s+|>|\s*\|)/.test(lines[i])) buf.push(lines[i++]);
+      if (!buf.length) buf.push(lines[i++]);
+      html += `<p>${buf.map(inline).join('<br>')}</p>`;
+    }
+    return html;
+  }
+
+  /* ---------- Carga ---------- */
+  let current = null;
+  function showError(msg) { $('#err').textContent = msg; }
+  function loadText(text, name, size) {
+    showError('');
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) {
+      // Soporte para JSON Lines
+      try { data = text.trim().split(/\n+/).map(l => JSON.parse(l)); }
+      catch { return showError('No es un JSON válido: ' + e.message); }
+    }
+    current = { data, name, size: size ?? new Blob([text]).size };
+    render();
+  }
+  function readFile(file) {
+    if (!file) return;
+    const r = new FileReader();
+    r.onload = () => loadText(r.result, file.name, file.size);
+    r.onerror = () => showError('No se pudo leer el archivo.');
+    r.readAsText(file);
+  }
+  $('#btn-file').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', e => readFile(e.target.files[0]));
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || !e.relatedTarget) drop.classList.remove('over'); }));
+  document.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (f) { readFile(f); } });
+  $('#btn-paste').addEventListener('click', e => {
+    const open = $('#paste-area').classList.toggle('open');
+    e.currentTarget.setAttribute('aria-expanded', open);
+    if (open) $('#paste-text').focus();
+  });
+  $('#btn-load-paste').addEventListener('click', () => loadText($('#paste-text').value, 'JSON pegado'));
+  $('#btn-new').addEventListener('click', () => {
+    $('#viewer').hidden = true; drop.hidden = false; $('#btn-new').hidden = true; $('#file').value = '';
+    $('#btn-file').focus();
+  });
+
+  /* ---------- Render principal ---------- */
+  function isSession(d) {
+    return d && typeof d === 'object' && !Array.isArray(d) && Array.isArray(d.messages)
+      && d.messages.length && d.messages.every(m => m && typeof m === 'object' && ('type' in m || 'role' in m));
+  }
+  function render() {
+    const { data, name, size } = current;
+    drop.hidden = true; $('#viewer').hidden = false; $('#btn-new').hidden = false;
+    $('#file-name').textContent = name;
+    const kind = Array.isArray(data) ? `array de ${data.length} elementos` : data && typeof data === 'object' ? `objeto con ${Object.keys(data).length} claves` : typeof data;
+    $('#file-meta').textContent = `${fmtBytes(size)} · ${kind}`;
+    const tabs = [];
+    if (isSession(data)) tabs.push(['Conversación', renderSession]);
+    tabs.push(['Árbol', renderTree], ['JSON', renderRaw]);
+    buildTabs(tabs);
+    announce(`Archivo ${name} cargado. ${tabs.length} vistas disponibles.`);
+  }
+
+  function buildTabs(tabs) {
+    const list = $('#tabs'), panels = $('#panels');
+    list.innerHTML = ''; panels.innerHTML = '';
+    const btns = tabs.map(([label, fn], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.id = 'tab-' + i; b.textContent = label;
+      b.setAttribute('aria-controls', 'panel-' + i);
+      const p = document.createElement('div');
+      p.setAttribute('role', 'tabpanel'); p.id = 'panel-' + i; p.tabIndex = 0; p.setAttribute('aria-labelledby', b.id); p.hidden = true;
+      let done = false;
+      b.addEventListener('click', () => select(i));
+      list.append(b); panels.append(p);
+      return { b, p, fn, get done() { return done; }, set done(v) { done = v; } };
+    });
+    function select(i, focus) {
+      btns.forEach((t, j) => {
+        const on = i === j;
+        t.b.setAttribute('aria-selected', on); t.b.tabIndex = on ? 0 : -1; t.p.hidden = !on;
+        if (on && !t.done) { t.fn(t.p); t.done = true; }
+      });
+      if (focus) btns[i].b.focus();
+    }
+    list.addEventListener('keydown', e => {
+      const i = btns.findIndex(t => t.b === document.activeElement);
+      if (i < 0) return;
+      const n = btns.length;
+      const next = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      if (next !== undefined) { e.preventDefault(); select(next, true); }
+    });
+    select(0);
+  }
+
+  /* ---------- Vista de sesión / conversación ---------- */
+  function textOf(c) {
+    if (c == null) return '';
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map(textOf).join('\n');
+    if (typeof c === 'object') return c.text ?? c.content ?? JSON.stringify(c, null, 2);
+    return String(c);
+  }
+  function renderSession(panel) {
+    const d = current.data, info = d.info || {};
+    const msgs = d.messages;
+    const t = info.tokens || {};
+    const times = info.time || {};
+    const parts = msgs.flatMap(m => Array.isArray(m.content) ? m.content : []);
+    const toolParts = parts.filter(p => p.type === 'tool' || p.type === 'tool_use');
+    const toolErrors = toolParts.filter(p => p.state?.status && p.state.status !== 'completed').length;
+    const start = times.created ?? msgs[0]?.time?.created;
+    const end = times.updated ?? times.idle ?? msgs.at(-1)?.time?.created;
+    const model = info.model ? [info.model.providerID, info.model.id].filter(Boolean).join(' / ') : (msgs.find(m => m.model)?.model?.id ?? '—');
+    const card = (label, value, sub) => `<div class="card"><dt>${label}</dt><dd>${value}${sub ? `<small>${sub}</small>` : ''}</dd></div>`;
+
+    panel.innerHTML = `
+      <h2 id="ses-title">${esc(info.title || 'Sesión')}</h2>
+      <dl class="cards" aria-label="Resumen de la sesión">
+        ${card('Resultado', info.outcome ? `<span class="badge ${info.outcome === 'succeeded' ? 'ok' : 'err'}">${info.outcome === 'succeeded' ? '✔ Completada' : esc(info.outcome)}</span>` : '—')}
+        ${card('Modelo', esc(model), info.agent ? 'Agente: ' + esc(info.agent) : '')}
+        ${card('Inicio', start ? fmtDate(start) : '—', end && start ? 'Duración: ' + fmtDur(end - start) : '')}
+        ${card('Mensajes', fmtNum(msgs.length), `${msgs.filter(m => (m.type || m.role) === 'user').length} del usuario · ${toolParts.length} herramientas${toolErrors ? ` · ${toolErrors} con error` : ''}`)}
+        ${card('Tokens', fmtNum((t.input || 0) + (t.output || 0) + (t.reasoning || 0)), `Entrada ${fmtNum(t.input)} · Salida ${fmtNum(t.output)} · Razonamiento ${fmtNum(t.reasoning)}`)}
+        ${t.cache ? card('Caché', fmtNum(t.cache.read), `leídos · ${fmtNum(t.cache.write)} escritos`) : ''}
+        ${typeof info.cost === 'number' ? card('Coste', info.cost.toLocaleString('es-ES', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })) : ''}
+      </dl>
+      ${info.location?.directory ? `<p class="t-meta">📁 <code>${esc(info.location.directory)}</code></p>` : ''}
+      <div class="toolbar" role="group" aria-label="Opciones de la conversación">
+        <label><input type="checkbox" id="opt-think" checked> Razonamiento</label>
+        <label><input type="checkbox" id="opt-tools" checked> Herramientas</label>
+        <input type="search" id="opt-search" placeholder="Buscar en la conversación…" aria-label="Buscar en la conversación">
+        <button type="button" id="opt-expand">Expandir todo</button>
+        <button type="button" id="opt-collapse">Contraer todo</button>
+      </div>
+      <p class="sr-only" id="search-status" aria-live="polite"></p>
+      <ol class="timeline" aria-label="Mensajes"></ol>`;
+
+    const ol = $('ol.timeline', panel);
+    let n = 0;
+    for (const m of msgs) ol.append(renderMessage(m, ++n, start));
+
+    const apply = () => {
+      const think = $('#opt-think', panel).checked, tools = $('#opt-tools', panel).checked;
+      panel.querySelectorAll('.reasoning').forEach(e => e.hidden = !think);
+      panel.querySelectorAll('.tool').forEach(e => e.hidden = !tools);
+    };
+    $('#opt-think', panel).addEventListener('change', apply);
+    $('#opt-tools', panel).addEventListener('change', apply);
+    $('#opt-expand', panel).addEventListener('click', () => panel.querySelectorAll('ol.timeline details').forEach(d => d.open = true));
+    $('#opt-collapse', panel).addEventListener('click', () => panel.querySelectorAll('ol.timeline details').forEach(d => d.open = false));
+
+    let timer;
+    $('#opt-search', panel).addEventListener('input', e => {
+      clearTimeout(timer);
+      timer = setTimeout(() => search(panel, e.target.value.trim()), 200);
+    });
+  }
+
+  function search(panel, q) {
+    panel.querySelectorAll('mark').forEach(mk => mk.replaceWith(document.createTextNode(mk.textContent)));
+    panel.querySelectorAll('.turn').forEach(t => { t.normalize(); t.hidden = false; });
+    if (!q) { $('#search-status', panel).textContent = ''; return; }
+    const ql = q.toLowerCase();
+    let count = 0, turns = 0;
+    panel.querySelectorAll('.turn').forEach(turn => {
+      if (!turn.textContent.toLowerCase().includes(ql)) { turn.hidden = true; return; }
+      turns++;
+      const walker = document.createTreeWalker(turn, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(node => {
+        const txt = node.nodeValue, low = txt.toLowerCase();
+        let idx = low.indexOf(ql);
+        if (idx < 0) return;
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        while (idx >= 0) {
+          frag.append(txt.slice(last, idx));
+          const mk = document.createElement('mark'); mk.textContent = txt.slice(idx, idx + q.length); frag.append(mk);
+          count++; last = idx + q.length; idx = low.indexOf(ql, last);
+        }
+        frag.append(txt.slice(last));
+        let p = node.parentElement;
+        while (p && p !== turn) { if (p.tagName === 'DETAILS') { p.open = true; p.hidden = false; } p = p.parentElement; }
+        node.replaceWith(frag);
+      });
+    });
+    $('#search-status', panel).textContent = `${count} coincidencias en ${turns} mensajes`;
+    panel.querySelector('mark')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  function renderMessage(m, n, start) {
+    const type = m.type || m.role || 'mensaje';
+    const li = document.createElement('li');
+    const cls = type === 'user' ? 'user' : type === 'assistant' ? 'assistant' : 'other';
+    li.className = 'turn ' + cls;
+    const created = m.time?.created;
+    const who = { user: '👤 Usuario', assistant: '🤖 Asistente', idle: '⏸ Fin de la sesión', system: '⚙️ Sistema' }[type] || esc(type);
+    const meta = [];
+    if (created) meta.push(`<time datetime="${new Date(created).toISOString()}">${fmtTime(created)}</time>${start ? ` (+${fmtDur(created - start)})` : ''}`);
+    if (m.time?.completed && created) meta.push('respuesta en ' + fmtDur(m.time.completed - created));
+    if (m.tokens) meta.push(`${fmtNum((m.tokens.input || 0))} tokens entrada · ${fmtNum((m.tokens.output || 0) + (m.tokens.reasoning || 0))} salida`);
+    if (m.finish) meta.push(m.finish === 'tool-calls' ? 'usa herramientas' : m.finish === 'stop' ? 'fin de turno' : esc(m.finish));
+    if (m.outcome) meta.push(`<span class="badge ${m.outcome === 'succeeded' ? 'ok' : 'err'}">${esc(m.outcome)}</span>`);
+    li.innerHTML = `<header><strong>${who}</strong><span class="sr-only">, mensaje ${n}.</span>${meta.map(x => `<span>${x}</span>`).join('<span aria-hidden="true">·</span>')}</header>`;
+    const body = document.createElement('div'); body.className = 'body';
+
+    if (typeof m.text === 'string' && m.text) body.insertAdjacentHTML('beforeend', `<div class="md">${markdown(m.text)}</div>`);
+    if (typeof m.content === 'string') body.insertAdjacentHTML('beforeend', `<div class="md">${markdown(m.content)}</div>`);
+    if (Array.isArray(m.content)) m.content.forEach(p => body.append(renderPart(p)));
+    for (const k of ['files', 'agents']) if (Array.isArray(m[k]) && m[k].length)
+      body.insertAdjacentHTML('beforeend', `<p class="field-title">${k === 'files' ? 'Archivos adjuntos' : 'Agentes'}</p><pre>${esc(JSON.stringify(m[k], null, 2))}</pre>`);
+    if (!body.childNodes.length) { if (type === 'idle') return (li.querySelector('header').style.borderBottom = 'none', li); body.innerHTML = '<p class="t-meta">(sin contenido)</p>'; }
+    li.append(body);
+    return li;
+  }
+
+  function renderPart(p) {
+    const wrap = document.createElement('div');
+    if (!p || typeof p !== 'object') { wrap.innerHTML = `<div class="md">${markdown(String(p))}</div>`; return wrap.firstElementChild; }
+    if (p.type === 'text') { wrap.innerHTML = `<div class="part md">${markdown(p.text || '')}</div>`; return wrap.firstElementChild; }
+    if (p.type === 'reasoning' || p.type === 'thinking') {
+      const txt = p.text || p.thinking || '';
+      const dur = p.time?.completed && p.time?.created ? ` · ${fmtDur(p.time.completed - p.time.created)}` : '';
+      wrap.innerHTML = `<details class="part reasoning"><summary><span class="part-label">💭 Razonamiento</span><span class="part-sub">${esc(txt.slice(0, 120))}${dur}</span></summary><div class="inner md">${markdown(txt)}</div></details>`;
+      return wrap.firstElementChild;
+    }
+    if (p.type === 'tool' || p.type === 'tool_use') {
+      const st = p.state || {};
+      const input = st.input ?? p.input ?? {};
+      const status = st.status || '';
+      const ok = !status || status === 'completed';
+      let summary = input.command || input.path || input.filePath || input.pattern || input.url || input.description || '';
+      if (!summary && Object.keys(input).length) summary = JSON.stringify(input);
+      const dur = p.time?.completed && (p.time?.ran || p.time?.created) ? fmtDur(p.time.completed - (p.time.ran || p.time.created)) : '';
+      const out = textOf(st.content ?? st.output ?? p.output);
+      let inputHtml = '';
+      if (input.command) inputHtml += `<p class="field-title">Comando</p><pre><code>${esc(input.command)}</code></pre>`;
+      const rest = Object.fromEntries(Object.entries(input).filter(([k]) => k !== 'command' && k !== 'content'));
+      if (Object.keys(rest).length) inputHtml += `<p class="field-title">Parámetros</p><pre>${esc(JSON.stringify(rest, null, 2))}</pre>`;
+      if (typeof input.content === 'string') inputHtml += `<p class="field-title">Contenido escrito</p><div class="md" style="border:1px solid var(--border);border-radius:8px;padding:.25rem .8rem;background:var(--surface)">${markdown(input.content)}</div>`;
+      wrap.innerHTML = `<details class="part tool"><summary>
+          <span class="part-label">🔧 ${esc(p.name || 'herramienta')}</span>
+          ${status ? `<span class="badge ${ok ? 'ok' : 'err'}">${ok ? '✔' : '✖'} ${esc(status)}</span>` : ''}
+          ${dur ? `<span class="t-meta">${dur}</span>` : ''}
+          <span class="part-sub">${esc(String(summary).split('\n')[0].slice(0, 160))}</span>
+        </summary><div class="inner">${inputHtml}
+          ${out ? `<p class="field-title">Resultado</p><pre>${esc(out)}</pre>` : ''}
+          ${st.metadata?.truncated ? '<p class="t-meta">⚠ Resultado truncado</p>' : ''}
+        </div></details>`;
+      return wrap.firstElementChild;
+    }
+    wrap.innerHTML = `<details class="part"><summary><span class="part-label">${esc(p.type || 'parte')}</span></summary><div class="inner"><pre>${esc(JSON.stringify(p, null, 2))}</pre></div></details>`;
+    return wrap.firstElementChild;
+  }
+
+  /* ---------- Vista de árbol genérica ---------- */
+  function renderTree(panel) {
+    panel.innerHTML = `
+      <div class="toolbar" role="group" aria-label="Opciones del árbol">
+        <input type="search" id="tree-search" placeholder="Filtrar por clave o valor…" aria-label="Filtrar el árbol por clave o valor">
+        <button type="button" id="tree-expand">Expandir todo</button>
+        <button type="button" id="tree-collapse">Contraer todo</button>
+      </div>
+      <p class="sr-only" aria-live="polite" id="tree-status"></p>
+      <div class="tree"><ul role="tree" aria-label="Estructura del JSON"></ul></div>`;
+    const root = $('ul', panel);
+    root.append(node(null, current.data, 0, ''));
+    $('#tree-expand', panel).addEventListener('click', () => panel.querySelectorAll('.tree details').forEach(d => { if (!d.dataset.lazy) d.open = true; else openLazy(d); }));
+    $('#tree-collapse', panel).addEventListener('click', () => panel.querySelectorAll('.tree details').forEach(d => d.open = false));
+    let timer;
+    $('#tree-search', panel).addEventListener('input', e => { clearTimeout(timer); timer = setTimeout(() => filterTree(panel, e.target.value.trim()), 250); });
+  }
+  function openLazy(d) { d.open = true; }
+
+  function valueHtml(v, key) {
+    if (v === null) return '<span class="t-null">null</span>';
+    if (typeof v === 'boolean') return `<span class="t-bool">${v ? 'verdadero' : 'falso'}</span>`;
+    if (typeof v === 'number') {
+      let hint = '';
+      if (isEpochMs(v)) hint = fmtDate(v);
+      else if (isEpochS(v) && /time|date|at$|created|updated/i.test(key || '')) hint = fmtDate(v * 1000);
+      return `<span class="t-num">${v}</span>${hint ? `<span class="t-hint">📅 ${hint}</span>` : ''}`;
+    }
+    const s = String(v);
+    if (s.length > 300 || s.includes('\n')) {
+      return `<details style="display:inline-block;vertical-align:top;max-width:100%"><summary class="t-str">"${esc(s.slice(0, 80).replace(/\n/g, '⏎'))}…" <span class="t-meta">(${s.length.toLocaleString('es-ES')} caracteres)</span></summary><pre class="t-str">${esc(s)}</pre></details>`;
+    }
+    let hint = '';
+    if (/^\d{4}-\d{2}-\d{2}T/.test(s) && !isNaN(Date.parse(s))) hint = `<span class="t-hint">📅 ${fmtDate(Date.parse(s))}</span>`;
+    if (/^https?:\/\//.test(s)) return `<a class="t-str" href="${esc(s)}" target="_blank" rel="noopener noreferrer">"${esc(s)}"</a>`;
+    return `<span class="t-str">"${esc(s)}"</span>${hint}`;
+  }
+
+  function node(key, v, depth, path) {
+    const li = document.createElement('li');
+    li.setAttribute('role', 'treeitem');
+    li.dataset.path = path;
+    const keyHtml = key === null ? '<span class="t-meta">raíz</span>' : typeof key === 'number' ? `<span class="t-key">[${key}]</span>` : `<span class="t-key">${esc(key)}</span>`;
+    if (v && typeof v === 'object') {
+      const isArr = Array.isArray(v);
+      const entries = isArr ? v.map((x, i) => [i, x]) : Object.entries(v);
+      const label = isArr ? `lista · ${entries.length} elemento${entries.length === 1 ? '' : 's'}` : `objeto · ${entries.length} clave${entries.length === 1 ? '' : 's'}`;
+      const preview = !isArr ? '' : (() => { const f = v[0]; return f && typeof f === 'object' && !Array.isArray(f) ? (f.title || f.name || f.type || f.id || '') : ''; })();
+      const peek = !isArr && v ? (v.title || v.name || v.type || '') : preview;
+      const d = document.createElement('details');
+      d.innerHTML = `<summary>${keyHtml}: <span class="t-meta">${label}</span>${typeof peek === 'string' && peek ? ` <span class="t-hint">${esc(peek.slice(0, 60))}</span>` : ''}</summary>`;
+      li.setAttribute('aria-expanded', 'false');
+      const ul = document.createElement('ul'); ul.setAttribute('role', 'group');
+      let built = false;
+      const build = () => { if (built) return; built = true; entries.forEach(([k, x]) => ul.append(node(k, x, depth + 1, path + '/' + k))); };
+      d.addEventListener('toggle', () => { if (d.open) build(); li.setAttribute('aria-expanded', d.open); });
+      d.append(ul);
+      li.append(d);
+      li._build = build;
+      if (depth < 2) { build(); d.open = true; li.setAttribute('aria-expanded', 'true'); }
+    } else {
+      li.innerHTML = `<div class="leaf">${keyHtml}: ${valueHtml(v, key)}</div>`;
+    }
+    return li;
+  }
+
+  function filterTree(panel, q) {
+    const tree = $('.tree', panel);
+    const status = $('#tree-status', panel);
+    tree.querySelectorAll('li').forEach(li => li.hidden = false);
+    if (!q) { status.textContent = ''; return; }
+    // Construir todo para poder buscar
+    const all = () => tree.querySelectorAll('li');
+    let prev = -1;
+    while (all().length !== prev) { prev = all().length; all().forEach(li => li._build?.()); }
+    const ql = q.toLowerCase();
+    let hits = 0;
+    const visit = li => {
+      const own = li.querySelector(':scope > .leaf, :scope > details > summary');
+      const selfMatch = own && own.textContent.toLowerCase().includes(ql);
+      const kids = li.querySelectorAll(':scope > details > ul > li');
+      let childMatch = false;
+      kids.forEach(k => { if (visit(k)) childMatch = true; });
+      if (selfMatch) hits++;
+      const show = selfMatch || childMatch;
+      li.hidden = !show;
+      const d = li.querySelector(':scope > details');
+      if (d && childMatch) d.open = true;
+      return show;
+    };
+    tree.querySelectorAll(':scope > ul > li').forEach(visit);
+    status.textContent = `${hits} coincidencias`;
+  }
+
+  /* ---------- Vista JSON en crudo ---------- */
+  function renderRaw(panel) {
+    const txt = JSON.stringify(current.data, null, 2);
+    panel.innerHTML = `<div class="toolbar"><button type="button" id="raw-copy">Copiar</button><button type="button" id="raw-dl">Descargar formateado</button><span class="t-meta">${txt.split('\n').length.toLocaleString('es-ES')} líneas</span></div><pre style="max-height:none" tabindex="0" aria-label="JSON formateado">${esc(txt)}</pre>`;
+    $('#raw-copy', panel).addEventListener('click', async e => {
+      try { await navigator.clipboard.writeText(txt); e.target.textContent = '¡Copiado!'; announce('JSON copiado al portapapeles'); }
+      catch { e.target.textContent = 'No se pudo copiar'; }
+      setTimeout(() => e.target.textContent = 'Copiar', 1800);
+    });
+    $('#raw-dl', panel).addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+      a.download = current.name.replace(/\.json$/i, '') + '.formateado.json';
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  }
+})();
+</script>
+</body>
+</html>

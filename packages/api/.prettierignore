@@ -1,0 +1,13 @@
+# Dependencias
+node_modules/
+
+# Artefactos
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Base de datos local
+*.db
+*.db-journal
+*.sqlite

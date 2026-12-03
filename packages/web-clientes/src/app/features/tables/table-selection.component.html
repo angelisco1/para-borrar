@@ -1,0 +1,247 @@
+<div class="container">
+  <header class="selection-header">
+    <div class="restaurant-heading">
+      <a routerLink="/restaurants" class="back-link">← Volver a restaurantes</a>
+      <h1>{{ restaurant()?.name || 'Selecciona tu mesa' }}</h1>
+      <p>
+        @if (restaurant(); as currentRestaurant) {
+          <span>{{ currentRestaurant.address }}</span
+          ><span class="separator">·</span>
+        }
+        Elige dónde vas a sentarte antes de pedir
+      </p>
+    </div>
+
+    <ol class="checkout-steps" aria-label="Progreso del pedido">
+      <li class="completed">
+        <span class="step-number" aria-hidden="true">✓</span>
+        <span>Restaurante</span>
+      </li>
+      <li class="step-line" aria-hidden="true"></li>
+      <li class="active" aria-current="step">
+        <span class="step-number">2</span>
+        <strong>Mesa</strong>
+      </li>
+      <li class="step-line" aria-hidden="true"></li>
+      <li>
+        <span class="step-number">3</span>
+        <span>Carta</span>
+      </li>
+    </ol>
+  </header>
+
+  <div class="mode-switch" role="tablist" aria-label="Forma de elegir mesa">
+    <button
+      type="button"
+      role="tab"
+      [attr.aria-selected]="mode() === 'free'"
+      [class.active]="mode() === 'free'"
+      (click)="setMode('free')"
+    >
+      <lucide-icon name="armchair" [size]="16"></lucide-icon>
+      Elegir una mesa libre
+    </button>
+    <button
+      type="button"
+      role="tab"
+      [attr.aria-selected]="mode() === 'reservation'"
+      [class.active]="mode() === 'reservation'"
+      (click)="setMode('reservation')"
+    >
+      <lucide-icon name="calendar-days" [size]="16"></lucide-icon>
+      Tengo una reserva
+    </button>
+  </div>
+
+  <div class="selection-layout">
+    <div class="tables-column">
+      @if (mode() === 'reservation') {
+        <section class="mode-card panel" aria-labelledby="reservation-title">
+          <h2 id="reservation-title">Introduce tu código de reserva</h2>
+          <p class="mode-description">
+            Lo encontrarás en el correo o SMS de confirmación. Te asignaremos automáticamente la
+            mesa reservada.
+          </p>
+          <form class="reservation-form" (submit)="canjearReserva(); $event.preventDefault()">
+            <div class="form-group">
+              <label for="reservation-code">Código de reserva</label>
+              <input
+                id="reservation-code"
+                class="form-control"
+                type="text"
+                maxlength="4"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Ej. RT7K"
+                [value]="reservationCode()"
+                (input)="onReservationCodeInput($event)"
+              />
+            </div>
+            <button type="submit" class="btn btn-primary validate-button" [disabled]="redeeming()">
+              @if (redeeming()) {
+                Validando...
+              } @else {
+                Validar código
+              }
+            </button>
+          </form>
+          @if (redeemError()) {
+            <div class="alert-error inline-error" role="alert">{{ redeemError() }}</div>
+          }
+        </section>
+      } @else {
+        <section class="mode-card panel" aria-labelledby="free-table-title">
+          <h2 id="free-table-title">Elige una mesa libre</h2>
+          <p class="mode-description">
+            Dinos cuántos sois y te mostraremos las mesas libres con aforo suficiente.
+          </p>
+          <form class="reservation-form" (submit)="buscarMesas(); $event.preventDefault()">
+            <div class="form-group party-size-group">
+              <label for="party-size">Comensales</label>
+              <input
+                id="party-size"
+                class="form-control"
+                type="number"
+                min="1"
+                step="1"
+                [value]="partySize()"
+                (input)="onPartySizeInput($event)"
+              />
+            </div>
+            <button type="submit" class="btn btn-primary validate-button" [disabled]="loading()">
+              @if (loading()) {
+                Buscando...
+              } @else {
+                Buscar mesas
+              }
+            </button>
+          </form>
+          @if (partySizeError()) {
+            <div class="alert-error inline-error" role="alert">{{ partySizeError() }}</div>
+          }
+        </section>
+      }
+
+      @if (mode() === 'reservation' && partySizeError()) {
+        <div class="alert-error" role="alert">{{ partySizeError() }}</div>
+      }
+
+      <div class="table-legend" aria-label="Leyenda de estados">
+        <span><i class="legend-marker free"></i>Libre</span>
+        <span><i class="legend-marker reserved"></i>Reservada</span>
+        <span><i class="legend-marker occupied"></i>Ocupada</span>
+        <span><i class="legend-marker selected"></i>Tu mesa</span>
+      </div>
+
+      @if (loading() && tables().length === 0) {
+        <div class="spinner"></div>
+      } @else if (loadError()) {
+        <div class="alert-error" role="alert">{{ loadError() }}</div>
+      } @else if (tables().length === 0) {
+        <div class="empty-state panel">
+          <p>
+            No hay mesas libres para {{ searchedSize() || partySize() }}
+            {{ searchedSize() === 1 || partySize() === '1' ? 'comensal' : 'comensales' }}.
+          </p>
+          <p>Prueba con menos comensales o vuelve más tarde.</p>
+        </div>
+      } @else {
+        @if (needsNewSearch() && mode() === 'free') {
+          <p class="stale-hint">
+            Has cambiado el número de comensales: vuelve a buscar para actualizar el listado.
+          </p>
+        }
+        <section class="tables-panel panel" aria-labelledby="tables-title">
+          <div class="tables-panel-header">
+            <h2 id="tables-title">Mesas del restaurante</h2>
+            <span>{{ tables().length }} mesas · {{ availableTables() }} libres</span>
+          </div>
+          <div class="tables-grid" [class.refreshing]="loading()">
+            @for (table of tables(); track table.id) {
+              <div
+                class="table-item"
+                [class.reserved]="table.status === 'reservada'"
+                [class.occupied]="table.status === 'ocupada'"
+                [class.selected]="selectedTableId() === table.id"
+              >
+                <div class="chairs" aria-hidden="true">
+                  @for (chair of topChairs(table.capacity); track $index) {
+                    <i></i>
+                  }
+                </div>
+                <button
+                  type="button"
+                  class="table-shape"
+                  [style.width.px]="tableWidth(table.capacity)"
+                  [disabled]="table.status !== 'libre'"
+                  [attr.aria-pressed]="selectedTableId() === table.id"
+                  [attr.aria-label]="
+                    'Mesa ' +
+                    table.number +
+                    ', ' +
+                    table.capacity +
+                    ' comensales, ' +
+                    statusLabel(table)
+                  "
+                  (click)="selectTable(table)"
+                >
+                  <strong>M{{ table.number }}</strong>
+                  <span
+                    ><lucide-icon name="user" [size]="11"></lucide-icon>{{ table.capacity }}</span
+                  >
+                </button>
+                <div class="chairs" aria-hidden="true">
+                  @for (chair of bottomChairs(table.capacity); track $index) {
+                    <i></i>
+                  }
+                </div>
+                <span class="table-status">{{ statusLabel(table) }}</span>
+              </div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+
+    <aside class="table-summary panel" aria-labelledby="summary-title">
+      <h2 id="summary-title">Tu mesa</h2>
+      @if (selectedTable(); as table) {
+        <div class="selected-table-summary">
+          <lucide-icon name="armchair" [size]="28"></lucide-icon>
+          <strong>Mesa M{{ table.number }}</strong>
+          <span>Hasta {{ table.capacity }} comensales</span>
+          @if (table.description) {
+            <small>{{ table.description }}</small>
+          }
+        </div>
+      } @else {
+        <div class="empty-table-summary">
+          <lucide-icon name="armchair" [size]="28"></lucide-icon>
+          <p>
+            @if (mode() === 'reservation') {
+              Valida tu código y te asignaremos la mesa reservada.
+            } @else {
+              Selecciona una mesa libre para continuar.
+            }
+          </p>
+        </div>
+      }
+      @if (occupyError()) {
+        <div class="alert-error summary-error" role="alert">{{ occupyError() }}</div>
+      }
+      <button
+        type="button"
+        class="btn btn-primary continue-button"
+        [disabled]="!selectedTableId() || occupying() || needsNewSearch()"
+        (click)="continuar()"
+      >
+        @if (occupying()) {
+          Reservando tu mesa...
+        } @else {
+          Continuar a la carta
+        }
+      </button>
+    </aside>
+  </div>
+</div>
