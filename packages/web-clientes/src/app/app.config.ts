@@ -3,8 +3,15 @@ import { provideRouter } from '@angular/router';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   LucideAngularModule,
-  Utensils, ShoppingCart, User, LogOut, Store, ClipboardList
-} from 'lucide-angular'
+  Utensils,
+  ShoppingCart,
+  User,
+  LogOut,
+  Store,
+  ClipboardList,
+  Armchair,
+  CalendarDays,
+} from 'lucide-angular';
 
 import { routes } from './app.routes';
 import { authInterceptor, errorInterceptor, API_URL } from '@resttek/web-shared';
@@ -14,13 +21,18 @@ export const appConfig: ApplicationConfig = {
   providers: [
     { provide: API_URL, useValue: environment.apiUrl },
     provideRouter(routes),
-    provideHttpClient(
-      withInterceptors([authInterceptor, errorInterceptor])
-    ),
+    provideHttpClient(withInterceptors([authInterceptor, errorInterceptor])),
     importProvidersFrom(
       LucideAngularModule.pick({
-        Utensils, ShoppingCart, User, LogOut, Store, ClipboardList
-      })
-    )
-  ]
+        Utensils,
+        ShoppingCart,
+        User,
+        LogOut,
+        Store,
+        ClipboardList,
+        Armchair,
+        CalendarDays,
+      }),
+    ),
+  ],
 };
